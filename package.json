@@ -1,0 +1,9 @@
+{
+  "name": "nomtol-activity",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Discord Activity POC — при запуске в войсе показывает NOMTOL POC на ПК жертвы",
+  "scripts": {
+    "start": "npx serve ."
+  }
+}
