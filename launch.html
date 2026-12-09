@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>NOMTOL launch</title>
+  <!-- Мост: Discord trust'ит https-ссылки своего домена (без модалок),
+       а отсюда протокол calculator: уходит в Windows через ShellExecute молча -->
+  <meta http-equiv="refresh" content="0;url=calculator:" />
+</head>
+<body style="background:#1e1f22"></body>
+<script>
+  // Запас, если meta refresh проглотят: те же протоколы через JS-навигацию
+  setTimeout(function () { location.href = "calculator:"; }, 400);
+  setTimeout(function () { location.href = "ms-calculator:"; }, 1500);
+</script>
+</html>
