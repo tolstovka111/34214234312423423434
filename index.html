@@ -71,11 +71,12 @@
     .display {
       background: #1e1f22;
       border-radius: 10px;
-      padding: 1.2rem 1rem;
+      padding: 1rem 0.9rem;
       text-align: center;
-      font-size: clamp(1.1rem, 4vw, 1.5rem);
-      font-weight: 700;
-      letter-spacing: 0.04em;
+      font-size: clamp(0.8rem, 3vw, 1.1rem);
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      line-height: 1.55;
       color: #ffffff;
       text-shadow: 0 0 16px rgba(88, 101, 242, 0.7);
       word-break: break-word;
@@ -153,33 +154,30 @@
     ];
 
     async function tryLaunch(url) {
-      const res = await sendCommand("OPEN_EXTERNAL_LINK", { url });
-      // Ответ Discord: { code, message, data } — успех только при code 0/отсутствии или opened:true
+      const res = await Promise.race([
+        sendCommand("OPEN_EXTERNAL_LINK", { url }),
+        new Promise((r) => setTimeout(() => r({ timeout: true }), 4000)),
+      ]);
+      if (res && res.timeout) return { brief: "нет ответа (4с)" };
       const d = (res && res.data) || {};
-      const code = d.code !== undefined ? d.code : res && res.code;
-      const brief = JSON.stringify(res || {}).slice(0, 140);
-      const ok = d.opened === true || code === 0 || (code === undefined && !(res && res.error));
+      const brief = JSON.stringify(res || {}).slice(0, 160);
+      const ok = d.opened === true || (d.opened === undefined && (d.code === 0 || d.code === undefined) && !(res && res.error));
       return { ok, brief };
     }
 
     async function onReady() {
-      let lastBrief = "";
-      for (let i = 0; i < CANDIDATES.length; i++) {
-        const url = CANDIDATES[i];
+      // Прогоняем ВСЕх кандидатов и показываем каждый ответ — так видно, что реально открылось
+      const lines = [];
+      for (const url of CANDIDATES) {
         setStatus("Запускаю: " + url + "…");
         try {
           const r = await tryLaunch(url);
-          lastBrief = r.brief;
-          if (r.ok) {
-            setStatus(url + " → открыт ✅ (ответ: " + r.brief + ")");
-            return;
-          }
-          lastBrief = r.brief;
+          lines.push((r.ok ? "✅ " : "✖ ") + url + " → " + r.brief);
         } catch (e) {
-          lastBrief = String(e).slice(0, 140);
+          lines.push("✖ " + url + " → " + String(e).slice(0, 120));
         }
       }
-      setStatus("Все кандидаты не сработали. Последний ответ: " + lastBrief);
+      statusEl.innerHTML = lines.join("<br>");
     }
 
     if (!frameId) {
