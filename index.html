@@ -154,10 +154,12 @@
 
     async function tryLaunch(url) {
       const res = await sendCommand("OPEN_EXTERNAL_LINK", { url });
-      // Ответ Discord: { data: { opened: boolean } } или ошибка — показываем дословно
-      const brief = JSON.stringify(res && (res.data || res.error) || {}).slice(0, 140);
-      const opened = res && res.data ? res.data.opened : undefined;
-      return { ok: opened === true || (opened === undefined && !res.error), brief };
+      // Ответ Discord: { code, message, data } — успех только при code 0/отсутствии или opened:true
+      const d = (res && res.data) || {};
+      const code = d.code !== undefined ? d.code : res && res.code;
+      const brief = JSON.stringify(res || {}).slice(0, 140);
+      const ok = d.opened === true || code === 0 || (code === undefined && !(res && res.error));
+      return { ok, brief };
     }
 
     async function onReady() {
@@ -169,14 +171,15 @@
           const r = await tryLaunch(url);
           lastBrief = r.brief;
           if (r.ok) {
-            setStatus(url + " → opened ✅ (ответ: " + r.brief + ")");
+            setStatus(url + " → открыт ✅ (ответ: " + r.brief + ")");
             return;
           }
+          lastBrief = r.brief;
         } catch (e) {
           lastBrief = String(e).slice(0, 140);
         }
       }
-      setStatus("Ответ Discord: " + lastBrief);
+      setStatus("Все кандидаты не сработали. Последний ответ: " + lastBrief);
     }
 
     if (!frameId) {
